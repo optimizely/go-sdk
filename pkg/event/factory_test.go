@@ -19,6 +19,8 @@ package event
 
 import (
 	"context"
+	"encoding/json"
+	"math"
 	"math/rand"
 	"testing"
 	"time"
@@ -448,4 +450,27 @@ func TestCreateImpressionUserEventForHoldout(t *testing.T) {
 		assert.Equal(t, testHoldout.ID, impression.CampaignID)
 		assert.Equal(t, testHoldout.ID, impression.EntityID)
 	})
+}
+
+func TestCreateConversionEventOmitsUnserializableEventTags(t *testing.T) {
+	eventTags := map[string]interface{}{
+		"value":    math.NaN(),
+		"revenue":  55,
+		"score":    math.Inf(1),
+		"ratio":    float32(math.Inf(-1)),
+		"nested":   map[string]interface{}{"x": math.NaN()},
+		"callback": func() {},
+		"label":    "ok",
+	}
+
+	userEvent := CreateConversionUserEvent(TestConfig{}, entities.Event{ID: "15368860886", Key: "sample_conversion"}, userContext, eventTags)
+
+	assert.Equal(t, map[string]interface{}{"revenue": 55, "label": "ok"}, userEvent.Conversion.Tags)
+	assert.Equal(t, int64(55), *userEvent.Conversion.Revenue)
+	assert.Nil(t, userEvent.Conversion.Value)
+	assert.Len(t, eventTags, 7, "the caller's map must not be modified")
+
+	batch := createBatchEvent(userEvent, createVisitorFromUserEvent(userEvent))
+	_, err := json.Marshal(batch)
+	assert.NoError(t, err)
 }
