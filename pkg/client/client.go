@@ -840,7 +840,7 @@ func (o *OptimizelyClient) GetAllFeatureVariablesWithDecision(featureKey string,
 		return enabled, variableMap, nil
 	}
 
-	var errs []error
+	errs := make([]error, 0, len(feature.VariableMap))
 
 	for _, v := range feature.VariableMap {
 		val := v.DefaultValue
@@ -909,7 +909,7 @@ func (o *OptimizelyClient) GetDetailedFeatureDecisionUnsafe(featureKey string, u
 		return decisionInfo, nil
 	}
 
-	var errs []error
+	errs := make([]error, 0, len(feature.VariableMap))
 
 	for _, v := range feature.VariableMap {
 		val := v.DefaultValue
