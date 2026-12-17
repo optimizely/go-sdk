@@ -1,5 +1,5 @@
 /****************************************************************************
- * Copyright 2025, Optimizely, Inc. and contributors                        *
+ * Copyright 2025-2026, Optimizely, Inc. and contributors                   *
  *                                                                          *
  * Licensed under the Apache License, Version 2.0 (the "License");          *
  * you may not use this file except in compliance with the License.         *
@@ -28,7 +28,7 @@ func TestNewDefaultConfig(t *testing.T) {
 	assert.Equal(t, DefaultCacheSize, config.CacheSize)
 	assert.Equal(t, DefaultCacheTTL, config.CacheTTL)
 	assert.Equal(t, DefaultHTTPTimeout, config.HTTPTimeout)
-	assert.Equal(t, DefaultPredictionEndpointTemplate, config.PredictionEndpointTemplate)
+	assert.Empty(t, config.PredictionEndpointTemplate)
 	assert.NotNil(t, config.RetryConfig)
 	assert.Equal(t, DefaultMaxRetries, config.RetryConfig.MaxRetries)
 	assert.Nil(t, config.Cache) // Should be nil by default

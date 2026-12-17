@@ -1,5 +1,5 @@
 /****************************************************************************
- * Copyright 2025, Optimizely, Inc. and contributors                        *
+ * Copyright 2025-2026, Optimizely, Inc. and contributors                   *
  *                                                                          *
  * Licensed under the Apache License, Version 2.0 (the "License");          *
  * you may not use this file except in compliance with the License.         *
@@ -47,10 +47,9 @@ type Config struct {
 // NewDefaultConfig creates a Config with default values
 func NewDefaultConfig() Config {
 	return Config{
-		CacheSize:                  DefaultCacheSize,
-		CacheTTL:                   DefaultCacheTTL,
-		HTTPTimeout:                DefaultHTTPTimeout,
-		PredictionEndpointTemplate: DefaultPredictionEndpointTemplate,
+		CacheSize:   DefaultCacheSize,
+		CacheTTL:    DefaultCacheTTL,
+		HTTPTimeout: DefaultHTTPTimeout,
 		RetryConfig: &RetryConfig{
 			MaxRetries: DefaultMaxRetries,
 		},

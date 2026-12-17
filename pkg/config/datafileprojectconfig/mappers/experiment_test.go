@@ -1,5 +1,5 @@
 /****************************************************************************
- * Copyright 2019,2021-2025, Optimizely, Inc. and contributors                   *
+ * Copyright 2019,2021-2026, Optimizely, Inc. and contributors              *
  *                                                                          *
  * Licensed under the Apache License, Version 2.0 (the "License");          *
  * you may not use this file except in compliance with the License.         *
@@ -324,4 +324,44 @@ func TestMapExperimentWithCmab(t *testing.T) {
 	assert.NotNil(t, experiment.Cmab)
 	assert.Equal(t, []string{"attr1", "attr2"}, experiment.Cmab.AttributeIds)
 	assert.Equal(t, 5000, experiment.Cmab.TrafficAllocation) // Simplified assertion
+}
+
+func TestMapExperimentCmabUseRegion(t *testing.T) {
+	cmab := &datafileEntities.Cmab{AttributeIds: []string{"7001", "7002"}, TrafficAllocation: 5000}
+	regionCmab := &datafileEntities.Cmab{AttributeIds: []string{"7005", "7006"}, TrafficAllocation: 7000}
+
+	tests := []struct {
+		name       string
+		cmab       *datafileEntities.Cmab
+		regionCmab *datafileEntities.Cmab
+		expected   *entities.Cmab
+	}{
+		{
+			name:     "cmab only",
+			cmab:     cmab,
+			expected: &entities.Cmab{AttributeIds: []string{"7001", "7002"}, TrafficAllocation: 5000, UseRegion: false},
+		},
+		{
+			name:       "regionCmab only",
+			regionCmab: regionCmab,
+			expected:   &entities.Cmab{AttributeIds: []string{"7005", "7006"}, TrafficAllocation: 7000, UseRegion: true},
+		},
+		{
+			name:       "regionCmab wins over cmab",
+			cmab:       cmab,
+			regionCmab: regionCmab,
+			expected:   &entities.Cmab{AttributeIds: []string{"7005", "7006"}, TrafficAllocation: 7000, UseRegion: true},
+		},
+		{
+			name:     "neither",
+			expected: nil,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			experiment := mapExperiment(datafileEntities.Experiment{ID: "2001", Key: "exp_1", Cmab: tt.cmab, RegionCmab: tt.regionCmab})
+			assert.Equal(t, tt.expected, experiment.Cmab)
+		})
+	}
 }

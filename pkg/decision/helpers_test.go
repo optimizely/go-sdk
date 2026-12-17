@@ -1,5 +1,5 @@
 /****************************************************************************
- * Copyright 2019-2021, Optimizely, Inc. and contributors                   *
+ * Copyright 2019-2021, 2026, Optimizely, Inc. and contributors             *
  *                                                                          *
  * Licensed under the Apache License, Version 2.0 (the "License");          *
  * you may not use this file except in compliance with the License.         *
@@ -67,6 +67,11 @@ func (c *mockProjectConfig) GetGlobalHoldouts() []entities.Holdout {
 func (c *mockProjectConfig) GetHoldoutsForRule(ruleID string) []entities.Holdout {
 	args := c.Called(ruleID)
 	return args.Get(0).([]entities.Holdout)
+}
+
+func (c *mockProjectConfig) GetRegion() string {
+	args := c.Called()
+	return args.String(0)
 }
 
 type MockExperimentDecisionService struct {

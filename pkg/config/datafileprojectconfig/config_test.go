@@ -1,5 +1,5 @@
 /****************************************************************************
- * Copyright 2019,2021-2022, Optimizely, Inc. and contributors              *
+ * Copyright 2019,2021-2022, 2026, Optimizely, Inc. and contributors        *
  *                                                                          *
  * Licensed under the Apache License, Version 2.0 (the "License");          *
  * you may not use this file except in compliance with the License.         *
@@ -28,6 +28,7 @@ import (
 	"github.com/optimizely/go-sdk/v2/pkg/logging"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNewDatafileProjectConfigNil(t *testing.T) {
@@ -618,6 +619,87 @@ func TestCmabExperiments(t *testing.T) {
 		// Test traffic allocation as integer
 		assert.Equal(t, 5000, experiment0.Cmab.TrafficAllocation)
 	}
+}
+
+func TestRegionCmabExperiments(t *testing.T) {
+	datafile := []byte(`{
+		"version": "4",
+		"projectId": "1",
+		"accountId": "1",
+		"revision": "1",
+		"region": "EU",
+		"experiments": [
+			{"id": "2001", "key": "exp_1", "layerId": "l1", "status": "Running", "type": "cmab", "trafficAllocation": [],
+			 "cmab": {"attributeIds": ["7001", "7002"], "trafficAllocation": 5000}},
+			{"id": "2002", "key": "exp_2", "layerId": "l2", "status": "Running", "type": "cmab", "trafficAllocation": [],
+			 "regionCmab": {"attributeIds": ["7005", "7006"], "trafficAllocation": 7000}},
+			{"id": "2003", "key": "exp_3", "layerId": "l3", "status": "Running", "type": "cmab", "trafficAllocation": [],
+			 "cmab": {"attributeIds": ["7001"], "trafficAllocation": 1000},
+			 "regionCmab": {"attributeIds": ["7008"], "trafficAllocation": 8000}},
+			{"id": "2004", "key": "exp_4", "layerId": "l4", "status": "Running", "trafficAllocation": []},
+			{"id": "2006", "key": "exp_6", "layerId": "l6", "status": "Running", "type": "cmab", "trafficAllocation": [],
+			 "cmab": {"attributeIds": ["7001"], "trafficAllocation": 6000}, "regionCmab": null}
+		],
+		"groups": [
+			{"id": "g1", "policy": "random", "trafficAllocation": [{"entityId": "2005", "endOfRange": 10000}], "experiments": [
+				{"id": "2005", "key": "group_exp", "layerId": "l5", "status": "Running", "type": "cmab", "trafficAllocation": [],
+				 "regionCmab": {"attributeIds": ["7009"], "trafficAllocation": 9000}}
+			]}
+		]
+	}`)
+
+	config, err := NewDatafileProjectConfig(datafile, logging.GetLogger("", "DatafileProjectConfig"))
+	require.NoError(t, err)
+	assert.Equal(t, "EU", config.GetRegion())
+
+	testCases := []struct {
+		id       string
+		key      string
+		expected *entities.Cmab
+	}{
+		{id: "2001", key: "exp_1", expected: &entities.Cmab{AttributeIds: []string{"7001", "7002"}, TrafficAllocation: 5000, UseRegion: false}},
+		{id: "2002", key: "exp_2", expected: &entities.Cmab{AttributeIds: []string{"7005", "7006"}, TrafficAllocation: 7000, UseRegion: true}},
+		{id: "2003", key: "exp_3", expected: &entities.Cmab{AttributeIds: []string{"7008"}, TrafficAllocation: 8000, UseRegion: true}},
+		{id: "2004", key: "exp_4", expected: nil},
+		{id: "2005", key: "group_exp", expected: &entities.Cmab{AttributeIds: []string{"7009"}, TrafficAllocation: 9000, UseRegion: true}},
+		{id: "2006", key: "exp_6", expected: &entities.Cmab{AttributeIds: []string{"7001"}, TrafficAllocation: 6000, UseRegion: false}},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.key, func(t *testing.T) {
+			byID, err := config.GetExperimentByID(tc.id)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, byID.Cmab)
+
+			byKey, err := config.GetExperimentByKey(tc.key)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, byKey.Cmab)
+		})
+	}
+
+	groupExperiment, err := config.GetExperimentByID("2005")
+	require.NoError(t, err)
+	assert.Equal(t, "g1", groupExperiment.GroupID)
+}
+
+func TestRegionCmabExperimentWithoutDatafileRegion(t *testing.T) {
+	datafile := []byte(`{
+		"version": "4",
+		"projectId": "1",
+		"accountId": "1",
+		"revision": "1",
+		"experiments": [
+			{"id": "2002", "key": "exp_2", "layerId": "l2", "status": "Running", "type": "cmab", "trafficAllocation": [],
+			 "regionCmab": {"attributeIds": ["7005"], "trafficAllocation": 7000}}
+		]
+	}`)
+
+	config, err := NewDatafileProjectConfig(datafile, logging.GetLogger("", "DatafileProjectConfig"))
+	require.NoError(t, err)
+	assert.Equal(t, "US", config.GetRegion())
+
+	experiment, err := config.GetExperimentByID("2002")
+	require.NoError(t, err)
+	assert.Equal(t, &entities.Cmab{AttributeIds: []string{"7005"}, TrafficAllocation: 7000, UseRegion: true}, experiment.Cmab)
 }
 
 func TestCmabExperimentsNil(t *testing.T) {

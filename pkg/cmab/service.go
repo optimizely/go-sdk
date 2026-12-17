@@ -1,5 +1,5 @@
 /****************************************************************************
- * Copyright 2025, Optimizely, Inc. and contributors                        *
+ * Copyright 2025-2026, Optimizely, Inc. and contributors                   *
  *                                                                          *
  * Licensed under the Apache License, Version 2.0 (the "License");          *
  * you may not use this file except in compliance with the License.         *
@@ -92,11 +92,12 @@ func (s *DefaultCmabService) GetDecision(
 
 	// Filter attributes based on CMAB configuration
 	filteredAttributes := s.filterAttributes(projectConfig, userContext, ruleID)
+	region := s.getRegion(projectConfig, ruleID)
 
 	// Check if we should ignore the cache
 	if options != nil && hasOption(options, decide.IgnoreCMABCache) {
 		reasons = append(reasons, "Ignoring CMAB cache as requested")
-		decision, err := s.fetchDecision(ruleID, userContext.ID, filteredAttributes)
+		decision, err := s.fetchDecision(ruleID, userContext.ID, filteredAttributes, region)
 		if err != nil {
 			return Decision{Reasons: reasons}, err
 		}
@@ -156,7 +157,7 @@ func (s *DefaultCmabService) GetDecision(
 	}
 
 	// Fetch new decision
-	decision, err := s.fetchDecision(ruleID, userContext.ID, filteredAttributes)
+	decision, err := s.fetchDecision(ruleID, userContext.ID, filteredAttributes, region)
 	if err != nil {
 		// Append existing reasons and return the error as-is (already formatted correctly)
 		decision.Reasons = append(reasons, decision.Reasons...)
@@ -182,13 +183,14 @@ func (s *DefaultCmabService) fetchDecision(
 	ruleID string,
 	userID string,
 	attributes map[string]interface{},
+	region string,
 ) (Decision, error) {
 	cmabUUID := uuid.New().String()
 	reasons := []string{}
 
 	s.logger.Debug(fmt.Sprintf("Fetching CMAB decision for rule %s and user %s", ruleID, userID))
 
-	variationID, err := s.cmabClient.FetchDecision(ruleID, userID, attributes, cmabUUID)
+	variationID, err := s.cmabClient.FetchDecision(ruleID, userID, attributes, cmabUUID, region)
 	if err != nil {
 		// Use the consistent error message format from errors.go
 		reason := fmt.Sprintf(CmabFetchFailed, ruleID)
@@ -204,6 +206,15 @@ func (s *DefaultCmabService) fetchDecision(
 		CmabUUID:    cmabUUID,
 		Reasons:     reasons,
 	}, nil
+}
+
+// Default region handling is left to the client.
+func (s *DefaultCmabService) getRegion(projectConfig config.ProjectConfig, ruleID string) string {
+	experiment, err := projectConfig.GetExperimentByID(ruleID)
+	if err != nil || experiment.Cmab == nil || !experiment.Cmab.UseRegion {
+		return ""
+	}
+	return projectConfig.GetRegion()
 }
 
 // filterAttributes filters user attributes based on CMAB configuration

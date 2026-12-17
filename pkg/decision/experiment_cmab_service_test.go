@@ -1,5 +1,5 @@
 /****************************************************************************
- * Copyright 2025, Optimizely, Inc. and contributors                        *
+ * Copyright 2025-2026, Optimizely, Inc. and contributors                   *
  *                                                                          *
  * Licensed under the Apache License, Version 2.0 (the "License");          *
  * you may not use this file except in compliance with the License.         *
@@ -18,14 +18,20 @@ package decision
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/optimizely/go-sdk/v2/pkg/cmab"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
+	"github.com/optimizely/go-sdk/v2/pkg/cache"
 	"github.com/optimizely/go-sdk/v2/pkg/config"
+	"github.com/optimizely/go-sdk/v2/pkg/config/datafileprojectconfig"
 	"github.com/optimizely/go-sdk/v2/pkg/decide"
 	"github.com/optimizely/go-sdk/v2/pkg/decision/evaluator"
 	"github.com/optimizely/go-sdk/v2/pkg/decision/reasons"
@@ -730,6 +736,315 @@ func (s *ExperimentCmabTestSuite) TestGetDecisionWithCmabUUID() {
 	s.mockExperimentBucketer.AssertExpectations(s.T())
 }
 
+func (s *ExperimentCmabTestSuite) regionCmabExperiment(useRegion bool) entities.Experiment {
+	experiment := s.cmabExperiment
+	experiment.Cmab = &entities.Cmab{AttributeIds: []string{"attr1", "attr2"}, UseRegion: useRegion}
+	return experiment
+}
+
+func (s *ExperimentCmabTestSuite) assertNoRegionNotSupportedReason(decisionReasons decide.DecisionReasons) {
+	for _, reason := range decisionReasons.ToReport() {
+		s.NotContains(reason, "is not supported for cmab experiment")
+	}
+}
+
+func (s *ExperimentCmabTestSuite) TestGetDecisionSkipsCmabForUnsupportedRegion() {
+	for _, region := range []string{"AP", "ap", "JP"} {
+		s.Run(region, func() {
+			experiment := s.regionCmabExperiment(true)
+			projectConfig := new(mockProjectConfig)
+			projectConfig.On("GetRegion").Return(region)
+			experimentBucketer := new(MockExperimentBucketer)
+			cmabService := new(MockCmabService)
+			expectedMessage := fmt.Sprintf("Region %s is not supported for cmab experiment cmab_experiment.", region)
+			logger := new(MockLogger)
+			logger.On("Debug", mock.Anything).Maybe()
+			logger.On("Error", expectedMessage, nil).Once()
+			service := &ExperimentCmabService{bucketer: experimentBucketer, cmabService: cmabService, logger: logger}
+
+			decision, decisionReasons, err := service.GetDecision(
+				ExperimentDecisionContext{Experiment: &experiment, ProjectConfig: projectConfig}, s.testUserContext, s.options)
+
+			s.NoError(err)
+			s.Nil(decision.Variation)
+			s.Nil(decision.CmabUUID)
+			s.Contains(decisionReasons.ToReport(), expectedMessage)
+			logger.AssertExpectations(s.T())
+			experimentBucketer.AssertNotCalled(s.T(), "BucketToEntityID", mock.Anything, mock.Anything, mock.Anything)
+			cmabService.AssertNotCalled(s.T(), "GetDecision", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}
+
+func (s *ExperimentCmabTestSuite) TestGetDecisionCallsCmabForServableRegion() {
+	testCases := []struct {
+		name      string
+		useRegion bool
+		region    string
+	}{
+		{name: "region cmab in US", useRegion: true, region: "US"},
+		{name: "region cmab in lowercase us", useRegion: true, region: "us"},
+		{name: "region cmab in EU", useRegion: true, region: "EU"},
+		{name: "region cmab in lowercase eu", useRegion: true, region: "eu"},
+		{name: "region cmab with empty region", useRegion: true, region: ""},
+		{name: "cmab ignores unsupported project region", useRegion: false, region: "AP"},
+	}
+
+	for _, tc := range testCases {
+		s.Run(tc.name, func() {
+			experiment := s.regionCmabExperiment(tc.useRegion)
+			projectConfig := new(mockProjectConfig)
+			projectConfig.On("GetRegion").Return(tc.region).Maybe()
+			experimentBucketer := new(MockExperimentBucketer)
+			experimentBucketer.On("BucketToEntityID", mock.Anything, mock.Anything, mock.Anything).
+				Return(CmabDummyEntityID, reasons.BucketedIntoVariation, nil)
+			cmabService := new(MockCmabService)
+			cmabService.On("GetDecision", projectConfig, s.testUserContext, "cmab_exp_1", s.options).
+				Return(cmab.Decision{VariationID: "var1"}, nil)
+			service := &ExperimentCmabService{bucketer: experimentBucketer, cmabService: cmabService, logger: s.logger}
+
+			decision, decisionReasons, err := service.GetDecision(
+				ExperimentDecisionContext{Experiment: &experiment, ProjectConfig: projectConfig}, s.testUserContext, s.options)
+
+			s.NoError(err)
+			s.Require().NotNil(decision.Variation)
+			s.Equal("var1", decision.Variation.ID)
+			s.assertNoRegionNotSupportedReason(decisionReasons)
+			cmabService.AssertExpectations(s.T())
+			if !tc.useRegion {
+				projectConfig.AssertNotCalled(s.T(), "GetRegion")
+			}
+		})
+	}
+}
+
+func (s *ExperimentCmabTestSuite) TestGetDecisionEvaluatesAudienceBeforeRegion() {
+	experiment := s.regionCmabExperiment(true)
+	experiment.AudienceIds = []string{"audience_1"}
+	experiment.AudienceConditionTree = &entities.TreeNode{Operator: "or", Nodes: []*entities.TreeNode{{Item: "audience_1"}}}
+	s.mockProjectConfig.On("GetAudienceMap").Return(map[string]entities.Audience{
+		"audience_1": {
+			ID: "audience_1",
+			ConditionTree: &entities.TreeNode{Operator: "or", Nodes: []*entities.TreeNode{
+				{Item: entities.Condition{Type: "custom_attribute", Match: "exact", Name: "country", Value: "ca"}},
+			}},
+		},
+	})
+	s.mockProjectConfig.On("GetRegion").Return("AP").Maybe()
+	logger := new(MockLogger)
+	logger.On("Debug", mock.Anything).Maybe()
+	service := &ExperimentCmabService{
+		audienceTreeEvaluator: evaluator.NewMixedTreeEvaluator(s.logger),
+		bucketer:              s.mockExperimentBucketer,
+		cmabService:           s.mockCmabService,
+		logger:                logger,
+	}
+
+	decision, decisionReasons, err := service.GetDecision(
+		ExperimentDecisionContext{Experiment: &experiment, ProjectConfig: s.mockProjectConfig}, s.testUserContext, s.options)
+
+	s.NoError(err)
+	s.Nil(decision.Variation)
+	s.Equal(reasons.FailedAudienceTargeting, decision.Reason)
+	s.assertNoRegionNotSupportedReason(decisionReasons)
+	logger.AssertNotCalled(s.T(), "Error", mock.Anything, mock.Anything)
+	s.mockProjectConfig.AssertNotCalled(s.T(), "GetRegion")
+	s.mockCmabService.AssertNotCalled(s.T(), "GetDecision", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+}
+
+func (s *ExperimentCmabTestSuite) TestGetDecisionSkipsUnsupportedRegionWithCustomPredictionEndpoint() {
+	s.cmabExperiment.Cmab.UseRegion = true
+	s.mockProjectConfig.On("GetRegion").Return("AP")
+	decisionContext := ExperimentDecisionContext{Experiment: &s.cmabExperiment, ProjectConfig: s.mockProjectConfig}
+	service := NewExperimentCmabService("test_sdk_key", &cmab.Config{PredictionEndpointTemplate: "https://proxy.example.com/%s"})
+	service.bucketer = s.mockExperimentBucketer
+	service.cmabService = s.mockCmabService
+
+	decision, _, err := service.GetDecision(decisionContext, s.testUserContext, s.options)
+
+	s.NoError(err)
+	s.Nil(decision.Variation)
+	s.mockExperimentBucketer.AssertNotCalled(s.T(), "BucketToEntityID", mock.Anything, mock.Anything, mock.Anything)
+	s.mockCmabService.AssertNotCalled(s.T(), "GetDecision", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+}
+
+func (s *ExperimentCmabTestSuite) TestGetDecisionUsesBucketingIDAttribute() {
+	testCases := []struct {
+		name                string
+		bucketingID         interface{}
+		expectedBucketingID string
+		expectedReason      string
+	}{
+		{name: "custom bucketing ID", bucketingID: "custom_bucket", expectedBucketingID: "custom_bucket"},
+		{
+			name:                "invalid bucketing ID falls back to user ID",
+			bucketingID:         42,
+			expectedBucketingID: "test_user_1",
+			expectedReason:      `Error computing bucketing ID for CMAB experiment cmab_experiment: invalid bucketing ID provided: "42"`,
+		},
+	}
+
+	for _, tc := range testCases {
+		s.Run(tc.name, func() {
+			userContext := entities.UserContext{
+				ID:         "test_user_1",
+				Attributes: map[string]interface{}{"$opt_bucketing_id": tc.bucketingID},
+			}
+			experimentBucketer := new(MockExperimentBucketer)
+			experimentBucketer.On("BucketToEntityID", tc.expectedBucketingID, mock.Anything, entities.Group{}).
+				Return(CmabDummyEntityID, reasons.BucketedIntoVariation, nil)
+			cmabService := new(MockCmabService)
+			cmabService.On("GetDecision", s.mockProjectConfig, userContext, "cmab_exp_1", s.options).
+				Return(cmab.Decision{VariationID: "var1"}, nil)
+			service := &ExperimentCmabService{bucketer: experimentBucketer, cmabService: cmabService, logger: s.logger}
+
+			decision, decisionReasons, err := service.GetDecision(
+				ExperimentDecisionContext{Experiment: &s.cmabExperiment, ProjectConfig: s.mockProjectConfig}, userContext, s.options)
+
+			s.NoError(err)
+			s.Require().NotNil(decision.Variation)
+			s.Equal("var1", decision.Variation.ID)
+			if tc.expectedReason != "" {
+				s.Contains(decisionReasons.ToReport(), tc.expectedReason)
+			}
+			experimentBucketer.AssertExpectations(s.T())
+		})
+	}
+}
+
 func TestExperimentCmabTestSuite(t *testing.T) {
 	suite.Run(t, new(ExperimentCmabTestSuite))
+}
+
+type recordingCmabClient struct {
+	regions []string
+}
+
+func (c *recordingCmabClient) FetchDecision(_, _ string, _ map[string]interface{}, _, region string) (string, error) {
+	c.regions = append(c.regions, region)
+	return "cmab_var", nil
+}
+
+func TestCmabRegionRuleFallThrough(t *testing.T) {
+	const (
+		cmabField       = `"cmab": {"attributeIds": [], "trafficAllocation": 10000}`
+		regionCmabField = `"regionCmab": {"attributeIds": [], "trafficAllocation": 10000}`
+	)
+	testCases := []struct {
+		name              string
+		regionField       string
+		cmabFields        string
+		expectedRegions   []string
+		expectedRuleKey   string
+		expectedVariation string
+		skipReason        string
+	}{
+		{
+			name:              "regionCmab in unsupported region falls through to next rule",
+			regionField:       `"region": "AP",`,
+			cmabFields:        regionCmabField,
+			expectedRuleKey:   "ab_exp",
+			expectedVariation: "ab_variation",
+			skipReason:        "Region AP is not supported for cmab experiment cmab_exp.",
+		},
+		{
+			name:              "regionCmab in lowercase unsupported region falls through to next rule",
+			regionField:       `"region": "jp",`,
+			cmabFields:        regionCmabField,
+			expectedRuleKey:   "ab_exp",
+			expectedVariation: "ab_variation",
+			skipReason:        "Region jp is not supported for cmab experiment cmab_exp.",
+		},
+		{
+			name:              "regionCmab wins over cmab in unsupported region",
+			regionField:       `"region": "AP",`,
+			cmabFields:        cmabField + ", " + regionCmabField,
+			expectedRuleKey:   "ab_exp",
+			expectedVariation: "ab_variation",
+			skipReason:        "Region AP is not supported for cmab experiment cmab_exp.",
+		},
+		{
+			name:              "regionCmab in EU",
+			regionField:       `"region": "EU",`,
+			cmabFields:        regionCmabField,
+			expectedRegions:   []string{"EU"},
+			expectedRuleKey:   "cmab_exp",
+			expectedVariation: "cmab_variation",
+		},
+		{
+			name:              "regionCmab without datafile region uses US",
+			cmabFields:        regionCmabField,
+			expectedRegions:   []string{"US"},
+			expectedRuleKey:   "cmab_exp",
+			expectedVariation: "cmab_variation",
+		},
+		{
+			name:              "cmab in EU does not pass region",
+			regionField:       `"region": "EU",`,
+			cmabFields:        cmabField,
+			expectedRegions:   []string{""},
+			expectedRuleKey:   "cmab_exp",
+			expectedVariation: "cmab_variation",
+		},
+		{
+			name:              "cmab in unsupported region is still served",
+			regionField:       `"region": "AP",`,
+			cmabFields:        cmabField,
+			expectedRegions:   []string{""},
+			expectedRuleKey:   "cmab_exp",
+			expectedVariation: "cmab_variation",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			datafile := fmt.Sprintf(`{
+				"version": "4", "projectId": "1", "accountId": "1", "revision": "1", %s
+				"experiments": [
+					{"id": "cmab_exp_id", "key": "cmab_exp", "layerId": "l1", "status": "Running", "audienceIds": [],
+					 "trafficAllocation": [], "variations": [{"id": "cmab_var", "key": "cmab_variation"}], %s},
+					{"id": "ab_exp_id", "key": "ab_exp", "layerId": "l2", "status": "Running", "audienceIds": [],
+					 "trafficAllocation": [{"entityId": "ab_var", "endOfRange": 10000}],
+					 "variations": [{"id": "ab_var", "key": "ab_variation"}]}
+				],
+				"featureFlags": [{"id": "f1", "key": "flag_1", "rolloutId": "", "experimentIds": ["cmab_exp_id", "ab_exp_id"], "variables": []}]
+			}`, tc.regionField, tc.cmabFields)
+			projectConfig, err := datafileprojectconfig.NewDatafileProjectConfig([]byte(datafile), logging.GetLogger("", "DatafileProjectConfig"))
+			require.NoError(t, err)
+			feature, err := projectConfig.GetFeatureByKey("flag_1")
+			require.NoError(t, err)
+
+			cmabClient := &recordingCmabClient{}
+			experimentCmabService := NewExperimentCmabService("", nil)
+			experimentCmabService.cmabService = cmab.NewDefaultCmabService(cmab.ServiceOptions{
+				CmabClient: cmabClient,
+				CmabCache:  cache.NewLRUCache(10, time.Minute),
+			})
+			logger := logging.GetLogger("", "CompositeExperimentService")
+			experimentService := &CompositeExperimentService{
+				experimentServices: []ExperimentService{experimentCmabService, NewExperimentBucketerService(logger)},
+				logger:             logger,
+			}
+			featureService := NewCompositeFeatureService("", experimentService)
+
+			decision, decisionReasons, err := featureService.GetDecision(
+				FeatureDecisionContext{Feature: &feature, ProjectConfig: projectConfig},
+				entities.UserContext{ID: "user_1"},
+				&decide.Options{IncludeReasons: true},
+			)
+
+			require.NoError(t, err)
+			require.NotNil(t, decision.Variation)
+			assert.Equal(t, FeatureTest, decision.Source)
+			assert.Equal(t, tc.expectedRuleKey, decision.Experiment.Key)
+			assert.Equal(t, tc.expectedVariation, decision.Variation.Key)
+			assert.Equal(t, tc.expectedRegions, cmabClient.regions)
+			if tc.skipReason != "" {
+				assert.Contains(t, decisionReasons.ToReport(), tc.skipReason)
+				assert.Nil(t, decision.CmabUUID)
+			} else {
+				assert.NotNil(t, decision.CmabUUID)
+			}
+		})
+	}
 }
