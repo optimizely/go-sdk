@@ -840,7 +840,7 @@ func (o *OptimizelyClient) GetAllFeatureVariablesWithDecision(featureKey string,
 		return enabled, variableMap, nil
 	}
 
-	errs := make([]error, 0, len(feature.VariableMap))
+	var errs error
 
 	for _, v := range feature.VariableMap {
 		val := v.DefaultValue
@@ -852,7 +852,7 @@ func (o *OptimizelyClient) GetAllFeatureVariablesWithDecision(featureKey string,
 		}
 
 		typedValue, typedError := o.getTypedValue(val, v.Type)
-		errs = append(errs, typedError)
+		errs = errors.Join(errs, typedError)
 		variableMap[v.Key] = typedValue
 	}
 
@@ -865,7 +865,7 @@ func (o *OptimizelyClient) GetAllFeatureVariablesWithDecision(featureKey string,
 			o.logger.Warning("Problem with sending notification")
 		}
 	}
-	return enabled, variableMap, errors.Join(errs...)
+	return enabled, variableMap, errs
 }
 
 // GetDetailedFeatureDecisionUnsafe triggers an impression event and returns all the variables
@@ -909,7 +909,7 @@ func (o *OptimizelyClient) GetDetailedFeatureDecisionUnsafe(featureKey string, u
 		return decisionInfo, nil
 	}
 
-	errs := make([]error, 0, len(feature.VariableMap))
+	var errs error
 
 	for _, v := range feature.VariableMap {
 		val := v.DefaultValue
@@ -923,7 +923,7 @@ func (o *OptimizelyClient) GetDetailedFeatureDecisionUnsafe(featureKey string, u
 		}
 
 		typedValue, typedError := o.getTypedValue(val, v.Type)
-		errs = append(errs, typedError)
+		errs = errors.Join(errs, typedError)
 		decisionInfo.VariableMap[v.Key] = typedValue
 	}
 
@@ -936,7 +936,7 @@ func (o *OptimizelyClient) GetDetailedFeatureDecisionUnsafe(featureKey string, u
 			o.logger.Warning(fmt.Sprintf("Problem with sending notification: %v", err))
 		}
 	}
-	return decisionInfo, errors.Join(errs...)
+	return decisionInfo, errs
 }
 
 // GetAllFeatureVariables returns all the variables as OptimizelyJSON object for a given feature.
