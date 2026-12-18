@@ -1,5 +1,5 @@
 /****************************************************************************
- * Copyright 2025, Optimizely, Inc. and contributors                        *
+ * Copyright 2025-2026, Optimizely, Inc. and contributors                   *
  *                                                                          *
  * Licensed under the Apache License, Version 2.0 (the "License");          *
  * you may not use this file except in compliance with the License.         *
@@ -136,7 +136,7 @@ func TestDefaultCmabClient_FetchDecision(t *testing.T) {
 		"null_attr":   nil,
 	}
 
-	variationID, err := client.FetchDecision("rule456", "user123", attributes, "test-uuid")
+	variationID, err := client.FetchDecision("rule456", "user123", attributes, "test-uuid", "")
 
 	// Verify results
 	assert.NoError(t, err)
@@ -211,7 +211,7 @@ func TestDefaultCmabClient_FetchDecision_WithRetry(t *testing.T) {
 	}
 
 	startTime := time.Now()
-	variationID, err := client.FetchDecision("rule456", "user123", attributes, "test-uuid")
+	variationID, err := client.FetchDecision("rule456", "user123", attributes, "test-uuid", "")
 	duration := time.Since(startTime)
 
 	// Verify results
@@ -254,7 +254,7 @@ func TestDefaultCmabClient_FetchDecision_ExhaustedRetries(t *testing.T) {
 		"isMobile": true,
 	}
 
-	variationID, err := client.FetchDecision("rule456", "user123", attributes, "test-uuid")
+	variationID, err := client.FetchDecision("rule456", "user123", attributes, "test-uuid", "")
 
 	t.Logf("Actual error: %q", err.Error())
 	t.Logf("Request count: %d", requestCount)
@@ -297,7 +297,7 @@ func TestDefaultCmabClient_FetchDecision_NoRetryConfig(t *testing.T) {
 		"browser": "chrome",
 	}
 
-	_, err := client.FetchDecision("rule456", "user123", attributes, "test-uuid")
+	_, err := client.FetchDecision("rule456", "user123", attributes, "test-uuid", "")
 
 	// Verify results
 	assert.Error(t, err)
@@ -356,7 +356,7 @@ func TestDefaultCmabClient_FetchDecision_InvalidResponse(t *testing.T) {
 				"browser": "chrome",
 			}
 
-			_, err := client.FetchDecision("rule456", "user123", attributes, "test-uuid")
+			_, err := client.FetchDecision("rule456", "user123", attributes, "test-uuid", "")
 
 			// Verify results
 			assert.Error(t, err)
@@ -396,7 +396,7 @@ func TestDefaultCmabClient_FetchDecision_NetworkErrors(t *testing.T) {
 		"browser": "chrome",
 	}
 
-	_, err := client.FetchDecision("rule456", "user123", attributes, "test-uuid")
+	_, err := client.FetchDecision("rule456", "user123", attributes, "test-uuid", "")
 
 	// Verify results
 	assert.Error(t, err)
@@ -452,7 +452,7 @@ func TestDefaultCmabClient_ExponentialBackoff(t *testing.T) {
 		"browser": "chrome",
 	}
 
-	variationID, err := client.FetchDecision("rule456", "user123", attributes, "test-uuid")
+	variationID, err := client.FetchDecision("rule456", "user123", attributes, "test-uuid", "")
 
 	// Verify results
 	require.NoError(t, err)
@@ -536,7 +536,7 @@ func TestDefaultCmabClient_LoggingBehavior(t *testing.T) {
 		"browser": "chrome",
 	}
 
-	_, err := client.FetchDecision("rule456", "user123", attributes, "test-uuid")
+	_, err := client.FetchDecision("rule456", "user123", attributes, "test-uuid", "")
 	assert.NoError(t, err)
 
 	// Verify log messages
@@ -595,7 +595,7 @@ func TestDefaultCmabClient_NonSuccessStatusCode(t *testing.T) {
 				"browser": "chrome",
 			}
 
-			variationID, err := client.FetchDecision("rule456", "user123", attributes, "test-uuid")
+			variationID, err := client.FetchDecision("rule456", "user123", attributes, "test-uuid", "")
 
 			// Verify results
 			assert.Error(t, err, "Expected error for non-success status code")
@@ -634,7 +634,7 @@ func TestDefaultCmabClient_CustomPredictionEndpoint(t *testing.T) {
 		"age": 25,
 	}
 
-	variationID, err := client.FetchDecision("rule456", "user123", attributes, "test-uuid")
+	variationID, err := client.FetchDecision("rule456", "user123", attributes, "test-uuid", "")
 
 	// Verify results
 	assert.NoError(t, err)
@@ -643,19 +643,154 @@ func TestDefaultCmabClient_CustomPredictionEndpoint(t *testing.T) {
 }
 
 func TestDefaultCmabClient_DefaultPredictionEndpointTemplate(t *testing.T) {
-	// Create client without specifying prediction endpoint
 	client := NewDefaultCmabClient(ClientOptions{})
 
-	// Verify it uses the default endpoint
-	assert.Equal(t, DefaultPredictionEndpointTemplate, client.predictionEndpoint)
+	assert.Empty(t, client.predictionEndpoint)
+	assert.Equal(t, DefaultPredictionEndpointTemplate, client.predictionEndpointTemplate(""))
 }
 
 func TestDefaultCmabClient_EmptyPredictionEndpointUsesDefault(t *testing.T) {
-	// Create client with empty prediction endpoint
 	client := NewDefaultCmabClient(ClientOptions{
 		PredictionEndpointTemplate: "",
 	})
 
-	// Verify it uses the default endpoint when empty string is provided
-	assert.Equal(t, DefaultPredictionEndpointTemplate, client.predictionEndpoint)
+	assert.Empty(t, client.predictionEndpoint)
+	assert.Equal(t, DefaultPredictionEndpointTemplate, client.predictionEndpointTemplate(""))
+}
+
+func TestDefaultCmabClient_PredictionEndpointTemplateByRegion(t *testing.T) {
+	const proxyTemplate = "https://proxy.example.com/%s"
+	testCases := []struct {
+		name           string
+		customTemplate string
+		region         string
+		expected       string
+	}{
+		{name: "no region uses default", region: "", expected: DefaultPredictionEndpointTemplate},
+		{name: "US region", region: "US", expected: USPredictionEndpointTemplate},
+		{name: "EU region", region: "EU", expected: EUPredictionEndpointTemplate},
+		{name: "lowercase EU region", region: "eu", expected: EUPredictionEndpointTemplate},
+		{name: "unknown region falls back to default", region: "AP", expected: DefaultPredictionEndpointTemplate},
+		{name: "custom template overrides EU region", customTemplate: proxyTemplate, region: "EU", expected: proxyTemplate},
+		{name: "custom template overrides no region", customTemplate: proxyTemplate, region: "", expected: proxyTemplate},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := NewDefaultCmabClient(ClientOptions{PredictionEndpointTemplate: tc.customTemplate})
+			assert.Equal(t, tc.expected, client.predictionEndpointTemplate(tc.region))
+		})
+	}
+}
+
+type roundTripperFunc func(req *http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func stubResponse(req *http.Request, statusCode int, body string) *http.Response {
+	return &http.Response{
+		StatusCode: statusCode,
+		Body:       io.NopCloser(strings.NewReader(body)),
+		Header:     make(http.Header),
+		Request:    req,
+	}
+}
+
+const stubPredictionBody = `{"predictions":[{"variation_id":"variation789"}]}`
+
+func TestDefaultCmabClient_FetchDecision_UsesRegionalEndpoint(t *testing.T) {
+	const (
+		usURL     = "https://prediction.cmab.optimizely.com/predict/rule456"
+		euURL     = "https://eu.prediction.cmab.optimizely.com/predict/rule456"
+		proxyTmpl = "https://proxy.example.com/predict/%s"
+		proxyURL  = "https://proxy.example.com/predict/rule456"
+	)
+	testCases := []struct {
+		name           string
+		customTemplate string
+		region         string
+		expectedURL    string
+	}{
+		{name: "no region", region: "", expectedURL: usURL},
+		{name: "US", region: "US", expectedURL: usURL},
+		{name: "lowercase us", region: "us", expectedURL: usURL},
+		{name: "EU", region: "EU", expectedURL: euURL},
+		{name: "lowercase eu", region: "eu", expectedURL: euURL},
+		{name: "unknown region", region: "AP", expectedURL: usURL},
+		{name: "custom template with no region", customTemplate: proxyTmpl, region: "", expectedURL: proxyURL},
+		{name: "custom template with US", customTemplate: proxyTmpl, region: "US", expectedURL: proxyURL},
+		{name: "custom template with EU", customTemplate: proxyTmpl, region: "EU", expectedURL: proxyURL},
+		{name: "custom template with unknown region", customTemplate: proxyTmpl, region: "AP", expectedURL: proxyURL},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var requestedURLs []string
+			client := NewDefaultCmabClient(ClientOptions{
+				HTTPClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					requestedURLs = append(requestedURLs, req.URL.String())
+					return stubResponse(req, http.StatusOK, stubPredictionBody), nil
+				})},
+				PredictionEndpointTemplate: tc.customTemplate,
+			})
+
+			variationID, err := client.FetchDecision("rule456", "user123", map[string]interface{}{}, "test-uuid", tc.region)
+
+			require.NoError(t, err)
+			assert.Equal(t, "variation789", variationID)
+			assert.Equal(t, []string{tc.expectedURL}, requestedURLs)
+		})
+	}
+}
+
+func TestDefaultCmabClient_FetchDecision_RetriesUseSameRegionalEndpoint(t *testing.T) {
+	attempts := 0
+	var requestedURLs []string
+	client := NewDefaultCmabClient(ClientOptions{
+		HTTPClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+			attempts++
+			requestedURLs = append(requestedURLs, req.URL.String())
+			if attempts <= 2 {
+				return stubResponse(req, http.StatusInternalServerError, ""), nil
+			}
+			return stubResponse(req, http.StatusOK, stubPredictionBody), nil
+		})},
+		RetryConfig: &RetryConfig{MaxRetries: 2, InitialBackoff: time.Millisecond, MaxBackoff: time.Millisecond, BackoffMultiplier: 1},
+	})
+
+	variationID, err := client.FetchDecision("rule456", "user123", map[string]interface{}{}, "test-uuid", "EU")
+
+	require.NoError(t, err)
+	assert.Equal(t, "variation789", variationID)
+	expectedURL := "https://eu.prediction.cmab.optimizely.com/predict/rule456"
+	assert.Equal(t, []string{expectedURL, expectedURL, expectedURL}, requestedURLs)
+}
+
+func TestDefaultCmabClient_FetchDecision_ExhaustedRetriesUseSameRegionalEndpoint(t *testing.T) {
+	var requestedURLs []string
+	client := NewDefaultCmabClient(ClientOptions{
+		HTTPClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+			requestedURLs = append(requestedURLs, req.URL.String())
+			return stubResponse(req, http.StatusServiceUnavailable, ""), nil
+		})},
+		RetryConfig: &RetryConfig{MaxRetries: 1, InitialBackoff: time.Millisecond, MaxBackoff: time.Millisecond, BackoffMultiplier: 1},
+	})
+
+	variationID, err := client.FetchDecision("rule456", "user123", map[string]interface{}{}, "test-uuid", "eu")
+
+	require.Error(t, err)
+	assert.Empty(t, variationID)
+	expectedURL := "https://eu.prediction.cmab.optimizely.com/predict/rule456"
+	assert.Equal(t, []string{expectedURL, expectedURL}, requestedURLs)
+}
+
+func TestIsSupportedRegion(t *testing.T) {
+	for _, region := range []string{"US", "us", "Us", "EU", "eu", "Eu"} {
+		assert.True(t, IsSupportedRegion(region), region)
+	}
+	for _, region := range []string{"AP", "ap", "JP", "", "EUROPE"} {
+		assert.False(t, IsSupportedRegion(region), region)
+	}
 }

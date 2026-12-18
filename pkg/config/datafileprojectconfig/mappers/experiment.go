@@ -1,5 +1,5 @@
 /****************************************************************************
- * Copyright 2019,2021-2025, Optimizely, Inc. and contributors                   *
+ * Copyright 2019,2021-2026, Optimizely, Inc. and contributors              *
  *                                                                          *
  * Licensed under the Apache License, Version 2.0 (the "License");          *
  * you may not use this file except in compliance with the License.         *
@@ -92,7 +92,7 @@ func mapExperiment(rawExperiment datafileEntities.Experiment) entities.Experimen
 		Whitelist:             rawExperiment.ForcedVariations,
 		IsFeatureExperiment:   false,
 		Type:                  entities.ExperimentType(rawExperiment.Type),
-		Cmab:                  mapCmab(rawExperiment.Cmab),
+		Cmab:                  mapExperimentCmab(rawExperiment),
 	}
 
 	for _, variation := range rawExperiment.Variations {
@@ -114,6 +114,16 @@ func MergeExperiments(rawExperiments []datafileEntities.Experiment, rawGroups []
 		mergedExperiments = append(mergedExperiments, group.Experiments...)
 	}
 	return mergedExperiments
+}
+
+// regionCmab takes precedence over cmab if a datafile carries both.
+func mapExperimentCmab(rawExperiment datafileEntities.Experiment) *entities.Cmab {
+	if rawExperiment.RegionCmab != nil {
+		cmab := mapCmab(rawExperiment.RegionCmab)
+		cmab.UseRegion = true
+		return cmab
+	}
+	return mapCmab(rawExperiment.Cmab)
 }
 
 func mapCmab(rawCmab *datafileEntities.Cmab) *entities.Cmab {

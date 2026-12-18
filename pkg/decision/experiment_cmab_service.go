@@ -1,5 +1,5 @@
 /****************************************************************************
- * Copyright 2025, Optimizely, Inc. and contributors                        *
+ * Copyright 2025-2026, Optimizely, Inc. and contributors                   *
  *                                                                          *
  * Licensed under the Apache License, Version 2.0 (the "License");          *
  * you may not use this file except in compliance with the License.         *
@@ -85,9 +85,6 @@ func NewExperimentCmabService(sdkKey string, config *cmab.Config) *ExperimentCma
 		}
 
 		predictionEndpoint = config.PredictionEndpointTemplate
-		if predictionEndpoint == "" {
-			predictionEndpoint = cmab.DefaultPredictionEndpointTemplate
-		}
 
 		// Handle retry config
 		if config.RetryConfig == nil {
@@ -196,21 +193,19 @@ func (s *ExperimentCmabService) GetDecision(decisionContext ExperimentDecisionCo
 		return decision, decisionReasons, nil
 	}
 
+	if region, unsupported := unsupportedCmabRegion(decisionContext); unsupported {
+		logMessage := decisionReasons.AddInfo(cmab.CmabRegionNotSupported, region, experiment.Key)
+		s.logger.Error(logMessage, nil)
+		return decision, decisionReasons, nil
+	}
+
 	// Traffic allocation check with CMAB-specific traffic allocation
 	var group entities.Group
 	if experiment.GroupID != "" {
 		group, _ = projectConfig.GetGroupByID(experiment.GroupID)
 	}
 
-	bucketingID, err := userContext.GetBucketingID()
-	if err != nil {
-		errorMessage := decisionReasons.AddInfo("Error computing bucketing ID for CMAB experiment %s: %s", experiment.Key, err.Error())
-		s.logger.Debug(errorMessage)
-	}
-
-	if bucketingID != userContext.ID {
-		s.logger.Debug(fmt.Sprintf("Using bucketing ID: %s for user %s in CMAB experiment", bucketingID, userContext.ID))
-	}
+	bucketingID := s.getBucketingID(userContext, experiment.Key, decisionReasons)
 
 	updatedExperiment := s.createCmabExperiment(experiment)
 
@@ -270,6 +265,23 @@ func (s *ExperimentCmabService) GetDecision(decisionContext ExperimentDecisionCo
 	message := fmt.Sprintf("variation with ID %s not found in experiment %s", cmabDecision.VariationID, experiment.ID)
 	decisionReasons.AddInfo(message)
 	return decision, decisionReasons, fmt.Errorf("variation with ID %s not found in experiment %s", cmabDecision.VariationID, experiment.ID)
+}
+
+func (s *ExperimentCmabService) getBucketingID(
+	userContext entities.UserContext,
+	experimentKey string,
+	decisionReasons decide.DecisionReasons,
+) string {
+	bucketingID, err := userContext.GetBucketingID()
+	if err != nil {
+		errorMessage := decisionReasons.AddInfo("Error computing bucketing ID for CMAB experiment %s: %s", experimentKey, err.Error())
+		s.logger.Debug(errorMessage)
+	}
+
+	if bucketingID != userContext.ID {
+		s.logger.Debug(fmt.Sprintf("Using bucketing ID: %s for user %s in CMAB experiment", bucketingID, userContext.ID))
+	}
+	return bucketingID
 }
 
 func (s *ExperimentCmabService) createCmabExperiment(experiment *entities.Experiment) entities.Experiment {
@@ -336,4 +348,13 @@ func (s *ExperimentCmabService) createCmabExperiment(experiment *entities.Experi
 // isCmab is a helper method to check if an experiment is a CMAB experiment
 func isCmab(experiment entities.Experiment) bool {
 	return experiment.Cmab != nil
+}
+
+func unsupportedCmabRegion(decisionContext ExperimentDecisionContext) (string, bool) {
+	experiment := decisionContext.Experiment
+	if experiment == nil || experiment.Cmab == nil || !experiment.Cmab.UseRegion {
+		return "", false
+	}
+	region := decisionContext.ProjectConfig.GetRegion()
+	return region, region != "" && !cmab.IsSupportedRegion(region)
 }

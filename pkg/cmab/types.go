@@ -1,5 +1,5 @@
 /****************************************************************************
- * Copyright 2025, Optimizely, Inc. and contributors                        *
+ * Copyright 2025-2026, Optimizely, Inc. and contributors                   *
  *                                                                          *
  * Licensed under the Apache License, Version 2.0 (the "License");          *
  * you may not use this file except in compliance with the License.         *
@@ -52,11 +52,12 @@ type Service interface {
 
 // Client defines the interface for CMAB API clients
 type Client interface {
-	// FetchDecision fetches a decision from the CMAB API
+	// FetchDecision fetches a decision from the CMAB API; an empty region means the default region.
 	FetchDecision(
 		ruleID string,
 		userID string,
 		attributes map[string]interface{},
 		cmabUUID string,
+		region string,
 	) (string, error)
 }

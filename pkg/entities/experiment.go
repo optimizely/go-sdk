@@ -29,6 +29,7 @@ type Variation struct {
 type Cmab struct {
 	AttributeIds      []string `json:"attributes"`
 	TrafficAllocation int      `json:"trafficAllocation"`
+	UseRegion         bool     `json:"useRegion"`
 }
 
 // Experiment represents an experiment

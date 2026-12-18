@@ -1,5 +1,5 @@
 /****************************************************************************
- * Copyright 2025, Optimizely, Inc. and contributors                        *
+ * Copyright 2025-2026, Optimizely, Inc. and contributors                   *
  *                                                                          *
  * Licensed under the Apache License, Version 2.0 (the "License");          *
  * you may not use this file except in compliance with the License.         *
@@ -38,8 +38,8 @@ type MockCmabClient struct {
 	mock.Mock
 }
 
-func (m *MockCmabClient) FetchDecision(ruleID, userID string, attributes map[string]interface{}, cmabUUID string) (string, error) {
-	args := m.Called(ruleID, userID, attributes, cmabUUID)
+func (m *MockCmabClient) FetchDecision(ruleID, userID string, attributes map[string]interface{}, cmabUUID, region string) (string, error) {
+	args := m.Called(ruleID, userID, attributes, cmabUUID, region)
 	return args.String(0), args.Error(1)
 }
 
@@ -311,7 +311,7 @@ func (s *CmabServiceTestSuite) TestGetDecision() {
 
 	// Setup mock API response
 	expectedVariationID := "variant-1"
-	s.mockClient.On("FetchDecision", s.testRuleID, s.testUserID, mock.Anything, mock.Anything).Return(expectedVariationID, nil)
+	s.mockClient.On("FetchDecision", s.testRuleID, s.testUserID, mock.Anything, mock.Anything, "").Return(expectedVariationID, nil)
 
 	// Setup cache save
 	s.mockCache.On("Save", cacheKey, mock.Anything).Return()
@@ -423,7 +423,7 @@ func (s *CmabServiceTestSuite) TestGetDecisionWithIgnoreCache() {
 
 	// Setup mock API response
 	expectedVariationID := "variant-1"
-	s.mockClient.On("FetchDecision", s.testRuleID, s.testUserID, mock.Anything, mock.Anything).Return(expectedVariationID, nil)
+	s.mockClient.On("FetchDecision", s.testRuleID, s.testUserID, mock.Anything, mock.Anything, "").Return(expectedVariationID, nil)
 
 	// Test with IgnoreCMABCache option
 	options := &decide.Options{
@@ -435,7 +435,7 @@ func (s *CmabServiceTestSuite) TestGetDecisionWithIgnoreCache() {
 	s.Equal(expectedVariationID, decision.VariationID)
 
 	// Verify API was called (cache was ignored)
-	s.mockClient.AssertCalled(s.T(), "FetchDecision", s.testRuleID, s.testUserID, mock.Anything, mock.Anything)
+	s.mockClient.AssertCalled(s.T(), "FetchDecision", s.testRuleID, s.testUserID, mock.Anything, mock.Anything, "")
 
 	// Verify cache lookup was not called
 	s.mockCache.AssertNotCalled(s.T(), "Lookup", cacheKey)
@@ -483,7 +483,7 @@ func (s *CmabServiceTestSuite) TestGetDecisionWithResetCache() {
 
 	// Setup mock API response
 	expectedVariationID := "variant-1"
-	s.mockClient.On("FetchDecision", s.testRuleID, s.testUserID, mock.Anything, mock.Anything).Return(expectedVariationID, nil)
+	s.mockClient.On("FetchDecision", s.testRuleID, s.testUserID, mock.Anything, mock.Anything, "").Return(expectedVariationID, nil)
 
 	// Setup cache save
 	s.mockCache.On("Save", cacheKey, mock.Anything).Return()
@@ -540,7 +540,7 @@ func (s *CmabServiceTestSuite) TestGetDecisionWithInvalidateUserCache() {
 
 	// Setup mock API response
 	expectedVariationID := "variant-1"
-	s.mockClient.On("FetchDecision", s.testRuleID, s.testUserID, mock.Anything, mock.Anything).Return(expectedVariationID, nil)
+	s.mockClient.On("FetchDecision", s.testRuleID, s.testUserID, mock.Anything, mock.Anything, "").Return(expectedVariationID, nil)
 
 	// Setup cache save
 	s.mockCache.On("Save", cacheKey, mock.Anything).Return()
@@ -592,7 +592,7 @@ func (s *CmabServiceTestSuite) TestGetDecisionError() {
 
 	// Setup mock API error
 	expectedError := errors.New("API error")
-	s.mockClient.On("FetchDecision", s.testRuleID, s.testUserID, mock.Anything, mock.Anything).Return("", expectedError)
+	s.mockClient.On("FetchDecision", s.testRuleID, s.testUserID, mock.Anything, mock.Anything, "").Return("", expectedError)
 
 	// Test error handling
 	decision, err := s.cmabService.GetDecision(s.mockConfig, userContext, s.testRuleID, nil)
@@ -695,7 +695,7 @@ func (s *CmabServiceTestSuite) TestOnlyFilteredAttributesPassedToClient() {
 			return false
 		}
 		return true
-	}), mock.Anything).Return(expectedVariationID, nil)
+	}), mock.Anything, "").Return(expectedVariationID, nil)
 
 	// Setup cache save
 	s.mockCache.On("Save", cacheKey, mock.Anything).Return()
@@ -708,7 +708,7 @@ func (s *CmabServiceTestSuite) TestOnlyFilteredAttributesPassedToClient() {
 	// Verify client was called with the filtered attributes
 	s.mockClient.AssertCalled(s.T(), "FetchDecision", s.testRuleID, s.testUserID, mock.MatchedBy(func(attrs map[string]interface{}) bool {
 		return reflect.DeepEqual(attrs, expectedFilteredAttrs)
-	}), mock.Anything)
+	}), mock.Anything, "")
 }
 
 func (s *CmabServiceTestSuite) TestCacheInvalidatedWhenAttributesChange() {
@@ -759,7 +759,7 @@ func (s *CmabServiceTestSuite) TestCacheInvalidatedWhenAttributesChange() {
 
 	// Setup mock API response (should be called when attributes change)
 	expectedVariationID := "new-variant"
-	s.mockClient.On("FetchDecision", s.testRuleID, s.testUserID, mock.Anything, mock.Anything).Return(expectedVariationID, nil)
+	s.mockClient.On("FetchDecision", s.testRuleID, s.testUserID, mock.Anything, mock.Anything, "").Return(expectedVariationID, nil)
 
 	// Setup cache save for the new decision
 	s.mockCache.On("Save", cacheKey, mock.Anything).Return()
@@ -776,7 +776,7 @@ func (s *CmabServiceTestSuite) TestCacheInvalidatedWhenAttributesChange() {
 	s.mockCache.AssertCalled(s.T(), "Remove", cacheKey)
 
 	// Verify API was called to get a new decision
-	s.mockClient.AssertCalled(s.T(), "FetchDecision", s.testRuleID, s.testUserID, mock.Anything, mock.Anything)
+	s.mockClient.AssertCalled(s.T(), "FetchDecision", s.testRuleID, s.testUserID, mock.Anything, mock.Anything, "")
 
 	// Verify new decision was cached
 	s.mockCache.AssertCalled(s.T(), "Save", cacheKey, mock.MatchedBy(func(value CacheValue) bool {
@@ -821,6 +821,115 @@ func TestCmabServiceTestSuite(t *testing.T) {
 	suite.Run(t, new(CmabServiceTestSuite))
 }
 
+func (s *CmabServiceTestSuite) setupRegionExperiment(useRegion bool) entities.UserContext {
+	experiment := entities.Experiment{
+		ID:   s.testRuleID,
+		Key:  "test_experiment",
+		Cmab: &entities.Cmab{AttributeIds: []string{}, UseRegion: useRegion},
+	}
+	s.mockConfig.On("GetExperimentByID", s.testRuleID).Return(experiment, nil)
+	return entities.UserContext{ID: s.testUserID, Attributes: s.testAttributes}
+}
+
+func (s *CmabServiceTestSuite) TestGetDecisionPassesProjectRegionWhenUseRegion() {
+	userContext := s.setupRegionExperiment(true)
+	s.mockConfig.On("GetRegion").Return("EU")
+	cacheKey := s.cmabService.getCacheKey(s.testUserID, s.testRuleID)
+	s.mockCache.On("Lookup", cacheKey).Return(nil)
+	s.mockCache.On("Save", cacheKey, mock.Anything).Return()
+	s.mockClient.On("FetchDecision", s.testRuleID, s.testUserID, mock.Anything, mock.Anything, "EU").Return("variant-1", nil)
+
+	decision, err := s.cmabService.GetDecision(s.mockConfig, userContext, s.testRuleID, nil)
+
+	s.NoError(err)
+	s.Equal("variant-1", decision.VariationID)
+	s.mockClient.AssertExpectations(s.T())
+}
+
+func (s *CmabServiceTestSuite) TestGetDecisionIgnoreCachePassesProjectRegionWhenUseRegion() {
+	userContext := s.setupRegionExperiment(true)
+	s.mockConfig.On("GetRegion").Return("EU")
+	s.mockClient.On("FetchDecision", s.testRuleID, s.testUserID, mock.Anything, mock.Anything, "EU").Return("variant-1", nil)
+
+	decision, err := s.cmabService.GetDecision(s.mockConfig, userContext, s.testRuleID, &decide.Options{IgnoreCMABCache: true})
+
+	s.NoError(err)
+	s.Equal("variant-1", decision.VariationID)
+	s.mockClient.AssertExpectations(s.T())
+}
+
+func (s *CmabServiceTestSuite) TestGetDecisionOmitsRegionWhenNotUseRegion() {
+	userContext := s.setupRegionExperiment(false)
+	s.mockConfig.On("GetRegion").Return("EU").Maybe()
+	cacheKey := s.cmabService.getCacheKey(s.testUserID, s.testRuleID)
+	s.mockCache.On("Lookup", cacheKey).Return(nil)
+	s.mockCache.On("Save", cacheKey, mock.Anything).Return()
+	s.mockClient.On("FetchDecision", s.testRuleID, s.testUserID, mock.Anything, mock.Anything, "").Return("variant-1", nil)
+
+	decision, err := s.cmabService.GetDecision(s.mockConfig, userContext, s.testRuleID, nil)
+
+	s.NoError(err)
+	s.Equal("variant-1", decision.VariationID)
+	s.mockClient.AssertExpectations(s.T())
+	s.mockConfig.AssertNotCalled(s.T(), "GetRegion")
+}
+
+func (s *CmabServiceTestSuite) TestGetDecisionCacheHitSkipsFetchWhenUseRegion() {
+	userContext := s.setupRegionExperiment(true)
+	s.mockConfig.On("GetRegion").Return("EU")
+	cacheKey := s.cmabService.getCacheKey(s.testUserID, s.testRuleID)
+	attributesJSON, err := s.cmabService.getAttributesJSON(map[string]interface{}{})
+	s.Require().NoError(err)
+	hasher := murmur3.SeedNew32(1)
+	_, err = hasher.Write([]byte(attributesJSON))
+	s.Require().NoError(err)
+	s.mockCache.On("Lookup", cacheKey).Return(CacheValue{
+		AttributesHash: strconv.FormatUint(uint64(hasher.Sum32()), 10),
+		VariationID:    "cached-variant",
+		CmabUUID:       "cached-uuid",
+	})
+
+	decision, err := s.cmabService.GetDecision(s.mockConfig, userContext, s.testRuleID, nil)
+
+	s.NoError(err)
+	s.Equal("cached-variant", decision.VariationID)
+	s.Equal("cached-uuid", decision.CmabUUID)
+	s.mockClient.AssertNotCalled(s.T(), "FetchDecision", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	s.mockCache.AssertNotCalled(s.T(), "Save", mock.Anything, mock.Anything)
+}
+
+func TestDefaultCmabService_GetRegion(t *testing.T) {
+	const ruleID = "rule-123"
+	testCases := []struct {
+		name          string
+		experiment    entities.Experiment
+		lookupErr     error
+		projectRegion string
+		expected      string
+	}{
+		{name: "experiment lookup fails", lookupErr: errors.New("not found"), projectRegion: "EU", expected: ""},
+		{name: "not a cmab experiment", experiment: entities.Experiment{ID: ruleID}, projectRegion: "EU", expected: ""},
+		{name: "cmab without region", experiment: entities.Experiment{ID: ruleID, Cmab: &entities.Cmab{}}, projectRegion: "EU", expected: ""},
+		{name: "region cmab in EU", experiment: entities.Experiment{ID: ruleID, Cmab: &entities.Cmab{UseRegion: true}}, projectRegion: "EU", expected: "EU"},
+		{name: "region cmab in US", experiment: entities.Experiment{ID: ruleID, Cmab: &entities.Cmab{UseRegion: true}}, projectRegion: "US", expected: "US"},
+		{name: "region cmab passes region through unchanged", experiment: entities.Experiment{ID: ruleID, Cmab: &entities.Cmab{UseRegion: true}}, projectRegion: "ap", expected: "ap"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			projectConfig := new(MockProjectConfig)
+			projectConfig.On("GetExperimentByID", ruleID).Return(tc.experiment, tc.lookupErr)
+			projectConfig.On("GetRegion").Return(tc.projectRegion).Maybe()
+			service := NewDefaultCmabService(ServiceOptions{})
+
+			assert.Equal(t, tc.expected, service.getRegion(projectConfig, ruleID))
+			if tc.expected == "" {
+				projectConfig.AssertNotCalled(t, "GetRegion")
+			}
+		})
+	}
+}
+
 func (s *CmabServiceTestSuite) TestGetDecisionApiError() {
 	// Setup mock experiment - needed for filterAttributes method
 	experiment := entities.Experiment{
@@ -840,7 +949,7 @@ func (s *CmabServiceTestSuite) TestGetDecisionApiError() {
 
 	// Setup mock to return API error
 	originalError := errors.New("API error")
-	s.mockClient.On("FetchDecision", s.testRuleID, "test-user", mock.AnythingOfType("map[string]interface {}"), mock.AnythingOfType("string")).Return("", originalError)
+	s.mockClient.On("FetchDecision", s.testRuleID, "test-user", mock.AnythingOfType("map[string]interface {}"), mock.AnythingOfType("string"), "").Return("", originalError)
 
 	userContext := entities.UserContext{ID: "test-user", Attributes: map[string]interface{}{}}
 	decision, err := s.cmabService.GetDecision(s.mockConfig, userContext, s.testRuleID, nil)

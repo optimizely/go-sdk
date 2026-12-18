@@ -53,6 +53,7 @@ type Experiment struct {
 	AudienceConditions interface{}         `json:"audienceConditions"`
 	Type               string              `json:"type,omitempty"`
 	Cmab               *Cmab               `json:"cmab,omitempty"` // is optional
+	RegionCmab         *Cmab               `json:"regionCmab,omitempty"`
 }
 
 // Group represents an Group object from the Optimizely datafile

@@ -1,5 +1,5 @@
 /****************************************************************************
- * Copyright 2025, Optimizely, Inc. and contributors                        *
+ * Copyright 2025-2026, Optimizely, Inc. and contributors                   *
  *                                                                          *
  * Licensed under the Apache License, Version 2.0 (the "License");          *
  * you may not use this file except in compliance with the License.         *
@@ -25,6 +25,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/optimizely/go-sdk/v2/pkg/logging"
@@ -33,6 +34,10 @@ import (
 const (
 	// DefaultPredictionEndpointTemplate is the default endpoint template for CMAB predictions
 	DefaultPredictionEndpointTemplate = "https://prediction.cmab.optimizely.com/predict/%s"
+	// USPredictionEndpointTemplate is the endpoint template for CMAB predictions in the US region
+	USPredictionEndpointTemplate = "https://prediction.cmab.optimizely.com/predict/%s"
+	// EUPredictionEndpointTemplate is the endpoint template for CMAB predictions in the EU region
+	EUPredictionEndpointTemplate = "https://eu.prediction.cmab.optimizely.com/predict/%s"
 	// DefaultMaxRetries is the default number of retries for CMAB requests
 	DefaultMaxRetries = 1
 	// DefaultInitialBackoff is the default initial backoff duration
@@ -42,6 +47,17 @@ const (
 	// DefaultBackoffMultiplier is the default multiplier for exponential backoff
 	DefaultBackoffMultiplier = 2.0
 )
+
+var regionalPredictionEndpointTemplates = map[string]string{
+	"US": USPredictionEndpointTemplate,
+	"EU": EUPredictionEndpointTemplate,
+}
+
+// IsSupportedRegion reports whether CMAB predictions are available in the given region (case-insensitive)
+func IsSupportedRegion(region string) bool {
+	_, ok := regionalPredictionEndpointTemplates[strings.ToUpper(region)]
+	return ok
+}
 
 // Attribute represents an attribute in a CMAB request
 type Attribute struct {
@@ -119,30 +135,25 @@ func NewDefaultCmabClient(options ClientOptions) *DefaultCmabClient {
 		logger = logging.GetLogger("", "DefaultCmabClient")
 	}
 
-	// Use custom endpoint or default
-	predictionEndpoint := options.PredictionEndpointTemplate
-	if predictionEndpoint == "" {
-		predictionEndpoint = DefaultPredictionEndpointTemplate
-	}
-
 	return &DefaultCmabClient{
 		httpClient:         httpClient,
 		retryConfig:        retryConfig,
 		logger:             logger,
-		predictionEndpoint: predictionEndpoint,
+		predictionEndpoint: options.PredictionEndpointTemplate,
 	}
 }
 
-// FetchDecision fetches a decision from the CMAB API
+// FetchDecision fetches a decision from the CMAB API; a configured PredictionEndpointTemplate takes precedence over region.
 func (c *DefaultCmabClient) FetchDecision(
 	ruleID string,
 	userID string,
 	attributes map[string]interface{},
 	cmabUUID string,
+	region string,
 ) (string, error) {
 
 	// Create the URL
-	url := fmt.Sprintf(c.predictionEndpoint, ruleID)
+	url := fmt.Sprintf(c.predictionEndpointTemplate(region), ruleID)
 
 	// Log the URL being called
 	c.logger.Debug(fmt.Sprintf("CMAB Prediction URL: %s", url))
@@ -209,6 +220,16 @@ func (c *DefaultCmabClient) FetchDecision(
 	}
 
 	return "", fmt.Errorf("failed to fetch CMAB decision after %d attempts: %w", c.retryConfig.MaxRetries, lastErr)
+}
+
+func (c *DefaultCmabClient) predictionEndpointTemplate(region string) string {
+	if c.predictionEndpoint != "" {
+		return c.predictionEndpoint
+	}
+	if template, ok := regionalPredictionEndpointTemplates[strings.ToUpper(region)]; ok {
+		return template
+	}
+	return DefaultPredictionEndpointTemplate
 }
 
 // doFetch performs a single fetch operation to the CMAB API
