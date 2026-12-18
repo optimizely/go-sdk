@@ -19,15 +19,18 @@ package event
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 	"time"
 
 	guuid "github.com/google/uuid"
+	jsoniter "github.com/json-iterator/go"
 
 	"github.com/optimizely/go-sdk/v2/pkg/config"
 	decisionPkg "github.com/optimizely/go-sdk/v2/pkg/decision"
 	"github.com/optimizely/go-sdk/v2/pkg/entities"
+	"github.com/optimizely/go-sdk/v2/pkg/logging"
 	"github.com/optimizely/go-sdk/v2/pkg/utils"
 )
 
@@ -210,10 +213,36 @@ func createConversionEvent(projectConfig config.ProjectConfig, event entities.Ev
 
 	conversion.Key = event.Key
 	conversion.EntityID = event.ID
-	conversion.Tags = eventTags
+	conversion.Tags = getSerializableEventTags(eventTags)
 	conversion.Attributes = getEventAttributes(projectConfig, attributes)
 
 	return conversion
+}
+
+// getSerializableEventTags leaves out tags that have no JSON representation (e.g. NaN or Inf floats).
+// A single such tag would make the whole log event fail to serialize and stay at the head of the dispatch queue.
+func getSerializableEventTags(eventTags map[string]interface{}) map[string]interface{} {
+	var invalidKeys []string
+	for key, value := range eventTags {
+		if _, err := jsoniter.ConfigCompatibleWithStandardLibrary.Marshal(value); err != nil {
+			invalidKeys = append(invalidKeys, key)
+		}
+	}
+	if len(invalidKeys) == 0 {
+		return eventTags
+	}
+
+	// copy so that the caller's map is not modified
+	tags := make(map[string]interface{}, len(eventTags))
+	for key, value := range eventTags {
+		tags[key] = value
+	}
+	logger := logging.GetLogger("", "EventFactory")
+	for _, key := range invalidKeys {
+		logger.Warning(fmt.Sprintf("Event tag %q cannot be serialized to JSON and will not be sent", key))
+		delete(tags, key)
+	}
+	return tags
 }
 
 // CreateConversionUserEvent creates and returns ConversionEvent for user
@@ -226,12 +255,12 @@ func CreateConversionUserEvent(projectConfig config.ProjectConfig, event entitie
 
 	userEvent.EventContext = CreateEventContext(projectConfig)
 	conversion := createConversionEvent(projectConfig, event, userContext.Attributes, eventTags)
-	revenue, err := getRevenueValue(eventTags)
+	revenue, err := getRevenueValue(conversion.Tags)
 	if err == nil {
 		conversion.Revenue = &revenue
 	}
 	// get value if available
-	value, err := getTagValue(eventTags)
+	value, err := getTagValue(conversion.Tags)
 	if err == nil {
 		conversion.Value = &value
 	}
