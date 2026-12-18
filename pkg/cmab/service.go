@@ -208,7 +208,7 @@ func (s *DefaultCmabService) fetchDecision(
 	}, nil
 }
 
-// Default region handling is left to the client.
+// getRegion returns the datafile region for region-scoped CMAB experiments; default handling is left to the client.
 func (s *DefaultCmabService) getRegion(projectConfig config.ProjectConfig, ruleID string) string {
 	experiment, err := projectConfig.GetExperimentByID(ruleID)
 	if err != nil || experiment.Cmab == nil || !experiment.Cmab.UseRegion {
