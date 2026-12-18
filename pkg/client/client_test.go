@@ -1864,6 +1864,71 @@ func TestGetAllFeatureVariablesWithDecisionWithError(t *testing.T) {
 	assert.True(t, client.tracer.(*MockTracer).StartSpanCalled)
 }
 
+func TestFeatureVariablesAggregatesConversionErrors(t *testing.T) {
+	testFeatureKey := "test_feature_key"
+	testUserContext := entities.UserContext{ID: "test_user_1"}
+
+	badIntVar := entities.Variable{DefaultValue: "notanint", ID: "1", Key: "bad_int", Type: entities.Integer}
+	badBoolVar := entities.Variable{DefaultValue: "maybe", ID: "2", Key: "bad_bool", Type: entities.Boolean}
+	okStrVar := entities.Variable{DefaultValue: "fine", ID: "3", Key: "ok_str", Type: entities.String}
+
+	testVariation := entities.Variation{
+		ID:             "22222",
+		Key:            "var_1",
+		FeatureEnabled: true,
+		Variables: map[string]entities.VariationVariable{
+			"1": {ID: "1", Value: "notanint"},
+			"2": {ID: "2", Value: "maybe"},
+			"3": {ID: "3", Value: "fine"},
+		},
+	}
+	testExperiment := entities.Experiment{
+		ID:         "111111",
+		Key:        "exp_1",
+		Variations: map[string]entities.Variation{"22222": testVariation},
+	}
+	testFeature := getTestFeature(testFeatureKey, testExperiment)
+	testFeature.VariableMap = map[string]entities.Variable{
+		badIntVar.Key:  badIntVar,
+		badBoolVar.Key: badBoolVar,
+		okStrVar.Key:   okStrVar,
+	}
+
+	mockConfig := new(MockProjectConfig)
+	mockConfig.On("GetFeatureByKey", testFeatureKey).Return(testFeature, nil)
+	mockConfigManager := new(MockProjectConfigManager)
+	mockConfigManager.On("GetConfig").Return(mockConfig, nil)
+
+	testDecisionContext := decision.FeatureDecisionContext{
+		Feature:       &testFeature,
+		ProjectConfig: mockConfig,
+	}
+	expectedFeatureDecision := getTestFeatureDecision(testExperiment, testVariation)
+	mockDecisionService := new(MockDecisionService)
+	mockDecisionService.On("GetFeatureDecision", testDecisionContext, testUserContext, &decide.Options{}).Return(expectedFeatureDecision, decide.NewDecisionReasons(nil), nil)
+
+	client := OptimizelyClient{
+		ConfigManager:   mockConfigManager,
+		DecisionService: mockDecisionService,
+		logger:          logging.GetLogger("", ""),
+		tracer:          &MockTracer{},
+	}
+
+	enabled, vars, err := client.GetAllFeatureVariablesWithDecision(testFeatureKey, testUserContext)
+	assert.True(t, enabled)
+	assert.Equal(t, map[string]interface{}{"bad_int": 0, "bad_bool": false, "ok_str": "fine"}, vars)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), `parsing "notanint"`)
+	assert.Contains(t, err.Error(), `parsing "maybe"`)
+
+	detailed, err := client.GetDetailedFeatureDecisionUnsafe(testFeatureKey, testUserContext, true)
+	assert.True(t, detailed.Enabled)
+	assert.Equal(t, map[string]interface{}{"bad_int": 0, "bad_bool": false, "ok_str": "fine"}, detailed.VariableMap)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), `parsing "notanint"`)
+	assert.Contains(t, err.Error(), `parsing "maybe"`)
+}
+
 func TestGetAllFeatureVariablesWithDecisionWithoutFeature(t *testing.T) {
 	invalidFeatureKey := "non-existent-feature"
 	testUserContext := entities.UserContext{ID: "test_user_1"}
