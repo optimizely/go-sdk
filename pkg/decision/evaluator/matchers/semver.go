@@ -1,5 +1,5 @@
 /****************************************************************************
- * Copyright 2020-2021, Optimizely, Inc. and contributors                   *
+ * Copyright 2020-2021,2026, Optimizely, Inc. and contributors              *
  *                                                                          *
  * Licensed under the Apache License, Version 2.0 (the "License");          *
  * you may not use this file except in compliance with the License.         *
@@ -60,7 +60,8 @@ func (sv SemanticVersion) compareVersion(attribute string) (int, error) {
 
 		switch {
 		case len(versionParts) <= idx:
-			if sv.isPreRelease(attribute) {
+			// a pre-release condition ranks below the release with the same core (semver 11.3), as in the JS and Python SDKs
+			if sv.isPreRelease(sv.Condition) {
 				return 1, nil
 			}
 			return -1, nil

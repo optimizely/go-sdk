@@ -1,5 +1,5 @@
 /****************************************************************************
- * Copyright 2020-2021, Optimizely, Inc. and contributors                   *
+ * Copyright 2020-2021,2026, Optimizely, Inc. and contributors              *
  *                                                                          *
  * Licensed under the Apache License, Version 2.0 (the "License");          *
  * you may not use this file except in compliance with the License.         *
@@ -87,19 +87,19 @@ func TestValidAttributesReleaseToBeta(t *testing.T) {
 		{matchType: "semver_eq", version: "2.1.2-beta", expected: true},
 
 		{matchType: "semver_ge", version: "2.1.2-release", expected: true},
-		{matchType: "semver_ge", version: "2.1.2", expected: false},
+		{matchType: "semver_ge", version: "2.1.2", expected: true},
 		{matchType: "semver_ge", version: "2.1.2-beta", expected: true},
 
 		{matchType: "semver_gt", version: "2.1.2-release", expected: true},
-		{matchType: "semver_gt", version: "2.1.2", expected: false},
+		{matchType: "semver_gt", version: "2.1.2", expected: true},
 		{matchType: "semver_gt", version: "2.1.2-beta", expected: false},
 
 		{matchType: "semver_le", version: "2.1.2-release", expected: false},
-		{matchType: "semver_le", version: "2.1.2", expected: true},
+		{matchType: "semver_le", version: "2.1.2", expected: false},
 		{matchType: "semver_le", version: "2.1.2-beta", expected: true},
 
 		{matchType: "semver_lt", version: "2.1.2-release", expected: false},
-		{matchType: "semver_lt", version: "2.1.2", expected: true},
+		{matchType: "semver_lt", version: "2.1.2", expected: false},
 		{matchType: "semver_lt", version: "2.1.2-beta", expected: false},
 	}
 
@@ -138,19 +138,19 @@ func TestValidAttributesBetaToRelease(t *testing.T) {
 		{matchType: "semver_eq", version: "2.1.2-release", expected: true},
 
 		{matchType: "semver_ge", version: "2.1.2-beta", expected: false},
-		{matchType: "semver_ge", version: "2.1.2", expected: false},
+		{matchType: "semver_ge", version: "2.1.2", expected: true},
 		{matchType: "semver_ge", version: "2.1.2-release", expected: true},
 
 		{matchType: "semver_gt", version: "2.1.2-beta", expected: false},
-		{matchType: "semver_gt", version: "2.1.2", expected: false},
+		{matchType: "semver_gt", version: "2.1.2", expected: true},
 		{matchType: "semver_gt", version: "2.1.2-release", expected: false},
 
 		{matchType: "semver_le", version: "2.1.2-beta", expected: true},
-		{matchType: "semver_le", version: "2.1.2", expected: true},
+		{matchType: "semver_le", version: "2.1.2", expected: false},
 		{matchType: "semver_le", version: "2.1.2-release", expected: true},
 
 		{matchType: "semver_lt", version: "2.1.2-beta", expected: true},
-		{matchType: "semver_lt", version: "2.1.2", expected: true},
+		{matchType: "semver_lt", version: "2.1.2", expected: false},
 		{matchType: "semver_lt", version: "2.1.2-release", expected: false},
 	}
 
